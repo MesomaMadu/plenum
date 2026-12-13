@@ -1,0 +1,75 @@
+{
+  "brand": "Plenum",
+  "networks": [
+    {
+      "name": "plenum",
+      "front_man": "buyer",
+      "hocon": "./plenum.network.json",
+      "description": "Read the current testnet spending rules and check recipient eligibility.",
+      "tags": [
+        "procurement",
+        "governance",
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "What are my spending limits?",
+        "Which recipient addresses are trusted?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": []
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "plenum",
+    "front_man": "buyer",
+    "available": false,
+    "reason": "Browser network only."
+  },
+  "theme": {
+    "primary": "#174ee6"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "plenum",
+        "front_man": "buyer",
+        "aliases": [
+          "plenum",
+          "buyer"
+        ],
+        "url": "plenum"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "server",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "preview_policy",
+      "check_supplier"
+    ]
+  }
+}

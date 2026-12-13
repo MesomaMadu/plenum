@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "plenum"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

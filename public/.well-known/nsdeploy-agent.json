@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "plenum",
+  "front_man": "buyer",
+  "available": false,
+  "reason": "Browser network only."
+}

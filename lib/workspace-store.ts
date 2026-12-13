@@ -1,0 +1,70 @@
+import { hexDigest, store } from "./db";
+import { sealIssuer } from "./issuer-store";
+import { initial, type Workspace } from "./policy";
+import type { Network } from "./networks";
+export type Row = {
+  owner: string;
+  state: Workspace;
+  revision: number;
+  lock_id: string;
+  integration: string;
+  issuer: string;
+  challenge: string | null;
+};
+const table = "plenum_workspaces";
+async function read(owner: string, path: string) {
+  const res = await store(owner, table + path);
+  if (!res.ok) throw Error("Read unavailable");
+  const result = (await res.json()) as Row[];
+  if (!Array.isArray(result) || result.length > 1)
+    throw Error("Invalid result");
+  return result[0];
+}
+export async function byGrant(id: string) {
+  return read("app:" + id, "?integration=eq." + id + "&select=state,issuer");
+}
+export async function workspaceRow(
+  identity: string,
+  network: Network,
+  create: boolean,
+  revision?: string | null,
+) {
+  const owner = await hexDigest("plenum/workspace/" + network + "/" + identity);
+  const query = "?owner=eq." + owner;
+  if (revision != null && /^\d+$/.test(revision)) {
+    const last = await read(owner, query + "&select=revision");
+    if (last && String(last.revision) === revision) return null;
+  }
+  const row = await read(owner, query);
+  if (row || !create) return row;
+  const res = await store(owner, table, "POST", {
+    owner,
+    state: initial(Date.now(), network),
+    issuer: await sealIssuer(owner),
+  });
+  if (res.status === 409) return read(owner, query);
+  if (!res.ok) throw Error("Workspace unavailable");
+  return ((await res.json()) as Row[])[0];
+}
+export async function save(
+  row: Row,
+  changes:
+    | { state: Workspace; revision: number; challenge: null }
+    | { challenge: string },
+) {
+  const res = await store(
+    row.owner,
+    table +
+      "?owner=eq." +
+      row.owner +
+      "&revision=eq." +
+      row.revision +
+      "&lock_id=eq." +
+      row.lock_id,
+    "PATCH",
+    { ...changes, lock_id: crypto.randomUUID() },
+  );
+  if (res.status === 409) return;
+  if (!res.ok) throw Error("Storage unavailable");
+  return ((await res.json()) as Row[])[0];
+}
