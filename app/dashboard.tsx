@@ -1244,7 +1244,7 @@ function Console({
               aria-label="My profile"
               onClick={() => show("My profile")}
             >
-              <Avatar name={name} profile={profile.saved} />
+              <Avatar profile={profile.saved} accounts={profile.accounts} />
             </button>
           </div>
         </div>
@@ -1643,7 +1643,6 @@ function Console({
         <Dialog title={panel} close={close} busy={busy}>
           {panel === "My profile" && (
             <ProfileEditor
-              name={name}
               profile={profile}
               session={session}
               busy={busy}

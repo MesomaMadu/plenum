@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { visibleAccounts } from "../lib/profile.ts";
+import { avatarInitials, visibleAccounts } from "../lib/profile.ts";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 
@@ -178,4 +178,12 @@ test("server assigns owner, normalizes usernames, returns conflicts and keeps cr
   assert.doesNotMatch(await conflict.text(), /not public/);
   delete process.env.PLENUM_PROFILE_TOKEN;
   assert.equal((await call(base)).status, 503);
+});
+
+test("avatar derives initials from account email rather than a profile placeholder", () => {
+  assert.equal(avatarInitials(undefined, [{ provider: "Google", detail: "maryexample14@example.com" }]), "MA");
+  assert.equal(avatarInitials("", [{ provider: "Email", detail: "jo.smith@example.com" }]), "JS");
+  assert.equal(avatarInitials("custom_handle", [{ provider: "Email", detail: "example@example.com" }]), "CU");
+  assert.equal(avatarInitials("", [{ provider: "Wallet", detail: "0x1234…1234" }]), "?");
+  assert.equal(avatarInitials("", undefined), "?");
 });

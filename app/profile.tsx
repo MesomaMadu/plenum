@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { workspaceFetch, type Session } from "@/lib/client";
 import {
+  avatarInitials,
   biographyLength,
   emptyProfile,
   photoLimit,
@@ -61,6 +62,14 @@ export function useProfile(ready: boolean, session: Session) {
       if (!active) return;
       setSaved(result.profile);
     }
+    void session.accounts().then(
+      (linked) => {
+        if (active) setAccounts(linked);
+      },
+      () => {
+        if (active) setAccounts(null);
+      },
+    );
     load().catch(() => {
       if (active) setFailed(true);
     });
@@ -68,7 +77,7 @@ export function useProfile(ready: boolean, session: Session) {
       active = false;
     };
   }, [session, ready, retry]);
-  // Refresh provider links only when the profile is opened.
+  // Refresh provider links when the profile is opened, too.
   async function loadAccounts() {
     try {
       setAccounts(await session.accounts());
@@ -92,7 +101,13 @@ export function useProfile(ready: boolean, session: Session) {
   };
 }
 
-export function Avatar({ name, profile }: { name: string; profile?: Profile }) {
+export function Avatar({
+  profile,
+  accounts,
+}: {
+  profile?: Profile;
+  accounts?: Account[] | null;
+}) {
   if (profile?.photo)
     return (
       <NextImage
@@ -103,18 +118,7 @@ export function Avatar({ name, profile }: { name: string; profile?: Profile }) {
         alt=""
       />
     );
-  return (
-    <>
-      {(
-        profile?.username?.slice(0, 2) ||
-        name
-          .split(" ")
-          .map((x) => x[0])
-          .slice(0, 2)
-          .join("")
-      ).toUpperCase()}
-    </>
-  );
+  return <>{avatarInitials(profile?.username, accounts)}</>;
 }
 
 async function preparePhoto(file: File) {
@@ -214,7 +218,6 @@ function Connections({
 }
 
 type Props = {
-  name: string;
   profile: Controller;
   busy: boolean;
   work: (b: boolean) => void;
@@ -223,7 +226,6 @@ type Props = {
   children: ReactNode;
 };
 export function ProfileEditor({
-  name,
   profile,
   busy,
   work,
@@ -351,7 +353,7 @@ export function ProfileEditor({
               aria-label="Choose profile photo"
               onClick={() => input.current?.click()}
             >
-              <Avatar name={name} profile={current} />
+              <Avatar profile={current} accounts={profile.accounts} />
               <span>
                 {resizing ? (
                   <LoaderCircle className="spin" size={14} />
