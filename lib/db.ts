@@ -1,3 +1,9 @@
+// Explicit backend selection: never fall back across databases after a failed write.
+export function mongoStorageEnabled() {
+  const mode = process.env.PLENUM_STORAGE?.trim() || "supabase";
+  if (mode !== "supabase" && mode !== "mongodb") throw Error("Invalid storage backend");
+  return mode === "mongodb";
+}
 export async function hexDigest(value: string) {
   return Array.from(
     new Uint8Array(
