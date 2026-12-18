@@ -1,4 +1,4 @@
-import { store, hexDigest } from "./db";
+import { store, hexDigest, mongoStorageEnabled } from "./db";
 import { z } from "zod";
 import {
   biographyLength,
@@ -70,6 +70,18 @@ export async function profileStore(
   profile?: Profile,
 ): Promise<Profile> {
   const owner = await hexDigest(identity);
+  if (mongoStorageEnabled()) {
+    const { getMongoStorage } = await import("./mongo-store");
+    const mongo = await getMongoStorage();
+    try {
+      const result = profile ? await mongo.writeProfile(owner, profile) : await mongo.readProfile(owner);
+      return result ? profileInput.parse(result) : emptyProfile;
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === 11000)
+        throw new UsernameTaken();
+      throw error;
+    }
+  }
   const response = await store(
     owner,
     "plenum_profiles?select=username,biography,photo" +

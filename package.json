@@ -12,7 +12,8 @@
   "start": "next start",
   "test": "node --experimental-strip-types --test tests/*.test.mjs",
   "lint": "eslint app lib tests public --ignore-pattern public/runtime",
-  "typecheck": "tsc --noEmit"
+  "typecheck": "tsc --noEmit",
+  "test:mongo": "node --experimental-strip-types --test tests/integration/mongo-store.test.mjs"
  },
  "dependencies": {
   "@privy-io/js-sdk-core": "0.82.2",
@@ -24,6 +25,7 @@
   "clsx": "2.1.1",
   "jose": "6.3.1",
   "lucide-react": "^1.31.0",
+  "mongodb": "7.10.1",
   "next": "16.5.1",
   "react": "19.3.1",
   "react-dom": "19.3.1",
@@ -39,6 +41,7 @@
   "esbuild": "^0.28.1",
   "eslint": "^9.39.4",
   "eslint-config-next": "16.5.1",
+  "mongodb-memory-server-core": "12.0.0",
   "typescript": "5.9.3"
  },
  "overrides": {

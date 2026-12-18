@@ -55,7 +55,7 @@ import type { AgentWallet } from "@/lib/wallet";
 import { ProfileEditor, Avatar, useProfile } from "./profile";
 import { useUpdates, type Feed } from "./use-updates";
 type Snapshot = {
-  feed: Feed;
+  feed?: Feed;
   data: Workspace;
   revision: number;
   issuer: string;

@@ -1,6 +1,6 @@
 import { publicConfig, privyOwner } from "@/lib/privy";
 import { openIssuer } from "@/lib/issuer-store";
-import { hexDigest } from "@/lib/db";
+import { hexDigest, mongoStorageEnabled } from "@/lib/db";
 import { issueGrant, attest, validPassports } from "@/lib/authority";
 import { update, recent, projectName } from "@/lib/policy";
 import { networks, type Network } from "@/lib/networks";
@@ -163,7 +163,7 @@ async function handle(req: Request) {
     row = changed;
   }
   return reply({
-    feed: {
+    feed: mongoStorageEnabled() ? undefined : {
       url: process.env.SUPABASE_URL?.trim().replace(/\/$/, ""),
       key: process.env.SUPABASE_PUBLISHABLE_KEY?.trim(),
       topic: await hexDigest("plenum/notify/v1/" + row.owner),

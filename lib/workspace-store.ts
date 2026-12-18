@@ -1,4 +1,4 @@
-import { hexDigest, store } from "./db";
+import { hexDigest, store, mongoStorageEnabled } from "./db";
 import { sealIssuer } from "./issuer-store";
 import { initial, type Workspace } from "./policy";
 import type { Network } from "./networks";
@@ -21,6 +21,10 @@ async function read(owner: string, path: string) {
   return result[0];
 }
 export async function byGrant(id: string) {
+  if (mongoStorageEnabled()) {
+    const { getMongoStorage } = await import("./mongo-store");
+    return (await getMongoStorage()).readByGrant(id);
+  }
   return read("app:" + id, "?integration=eq." + id + "&select=state,issuer");
 }
 export async function workspaceRow(
@@ -30,6 +34,13 @@ export async function workspaceRow(
   revision?: string | null,
 ) {
   const owner = await hexDigest("plenum/workspace/" + network + "/" + identity);
+  if (mongoStorageEnabled()) {
+    const { getMongoStorage } = await import("./mongo-store");
+    const mongo = await getMongoStorage();
+    const row = await mongo.readWorkspace(owner, revision);
+    if (row === null || row || !create) return row;
+    return (await mongo.openWorkspace(owner, initial(Date.now(), network), await sealIssuer(owner), create)) ?? undefined;
+  }
   const query = "?owner=eq." + owner;
   if (revision != null && /^\d+$/.test(revision)) {
     const last = await read(owner, query + "&select=revision");
@@ -52,6 +63,10 @@ export async function save(
     | { state: Workspace; revision: number; challenge: null }
     | { challenge: string },
 ) {
+  if (mongoStorageEnabled()) {
+    const { getMongoStorage } = await import("./mongo-store");
+    return (await (await getMongoStorage()).saveWorkspace(row, changes)) ?? undefined;
+  }
   const res = await store(
     row.owner,
     table +
