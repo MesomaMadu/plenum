@@ -17,7 +17,10 @@ await Promise.all([
   }),
   build({
     ...config,
-    entryPoints: ["src/review.js"],
+    stdin: {
+      contents: 'export * from "./src/review"; export * from "./src/sync";',
+      resolveDir: process.cwd(),
+    },
     outfile: "test-build.cjs",
   }),
   build({

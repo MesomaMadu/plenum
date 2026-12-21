@@ -99,16 +99,36 @@ async function readTransfer(n, intent, tx) {
   ]);
   if (!r || !t || height < Number(r.blockNumber) + 1)
     throw new PaymentError(waitMessage);
+  const destination=t.to?.toLowerCase();
+  const bundled=n==="base"&&!intent.commitment&&[
+    "0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789",
+    "0x0000000071727de22e5e9d8baf0edac6f37da032",
+    "0x4337084d9e255ff0702461cf8895ce9e3b5ff108",
+    "0x433709009b8330fda32311df1c2afa402ed8d009"
+  ].includes(destination||"");
   if (r.status !== "0x1")
     throw new PaymentError(
       "The transaction failed on-chain. Check it in the explorer."
     );
-  if (r.transactionHash !== tx || t.hash !== tx || r.blockHash !== t.blockHash || !t.blockHash || t.chainId && t.chainId !== chains[n].id || t.from?.toLowerCase() !== intent.sender)
+  if (r.transactionHash !== tx || t.hash !== tx || r.blockHash !== t.blockHash || !t.blockHash || t.chainId && t.chainId !== chains[n].id || (!bundled && t.from?.toLowerCase() !== intent.sender))
     throw new PaymentError(mismatch);
   const to = t.to?.toLowerCase();
   if (intent.commitment) {
     if (to !== intent.sender || BigInt(t.value) !== 0n || t.input !== intent.commitment)
       throw new PaymentError(mismatch);
+  } else if(bundled){
+    // A bundler submits the outer transaction. Count only a successful,
+    // unambiguous single operation and one USDC transfer by this account.
+    const operations=r.logs.filter(l=>!l.removed&&l.address.toLowerCase()===destination&&l.topics[0]==="0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f");
+    const transfers=r.logs.filter(l=>!l.removed&&l.address.toLowerCase()===usdc&&l.topics[0]===event&&l.topics[1]===topic(intent.sender));
+    const op=operations[0],log=transfers[0];
+    if(operations.length!==1||op.topics.length!==4||op.topics[2]!==topic(intent.sender)||
+       !/^0x[a-f0-9]{64}0{63}1[a-f0-9]{128}$/.test(op.data)||
+       transfers.length!==1||r.logs.indexOf(log)>r.logs.indexOf(op)||log.topics.length!==3||
+       !/^0x0{24}[a-f0-9]{40}$/.test(log.topics[2])||!/^0x[a-f0-9]{64}$/.test(log.data))throw new PaymentError(mismatch);
+    recipient=address(n,"0x"+log.topics[2].slice(-40));
+    amount=BigInt(log.data);
+    if(!recipient||amount<=0n)throw new PaymentError(mismatch);
   } else if (n === "base") {
     const call = /^0xa9059cbb0{24}([a-f0-9]{40})([a-f0-9]{64})$/.exec(t.input);
     if (!call) throw new PaymentError(mismatch);

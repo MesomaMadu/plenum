@@ -13,7 +13,7 @@ import {
 import type { Entry, Intent, Policy } from "./policy";
 
 type Hex = `0x${string}`;
-type Wallet = {
+export type Wallet = {
   sender: string;
   send: (e: Entry, intent: Intent) => Promise<string>;
 };
@@ -79,7 +79,7 @@ export function solMessage(sender: string, e: Entry, it: Intent, hash: string) {
     ...data,
   ]);
 }
-async function solTx(sender: string, e: Entry, it: Intent) {
+export async function solTx(sender: string, e: Entry, it: Intent) {
   const [genesis, latest] = await Promise.all([
     solRpc<string>("getGenesisHash"),
     solRpc<{ value: { blockhash: string } }>("getLatestBlockhash", [

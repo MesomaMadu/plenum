@@ -140,6 +140,21 @@ export const settlementCommands = [
   z.object({ kind: z.literal("submitted"), ...intent, tx }).strict(),
   z.object({ kind: z.literal("confirm"), ...intent, tx }).strict(),
   z.object({ kind: z.literal("cancel"), ...intent }).strict(),
+  z
+    .object({
+      kind: z.literal("stopWatch"),
+      id: integer,
+      mode: z.literal("payment"),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("reviewPayment"),
+      id: integer,
+      mode: z.literal("payment"),
+      note: z.string().trim().min(1).max(300),
+    })
+    .strict(),
 ] as const;
 export const envelope = z
   .object({

@@ -1,10 +1,4 @@
-import {
-  address,
-  units,
-  validTx,
-  rawAmount,
-  networks,
-} from "./networks.js";
+import { address, units, validTx, rawAmount, networks } from "./networks.js";
 import {
   recordTransfer,
   reconcile,
@@ -53,6 +47,10 @@ export async function handle(context, request, permissions, store) {
     data.decision = action === "approve" ? "Approved" : "Rejected";
     data.history.push({ actor, time: now, event: data.decision, note });
   } else {
+    requireThat(
+      !current?.link,
+      "Add evidence in Plenum for this linked review.",
+    );
     requireThat(rights.edit, "Edit issue permission required.");
     requireThat(action === "verify", "Unknown action.");
     if (!current) {

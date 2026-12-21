@@ -32,7 +32,7 @@ Replace the site placeholder with a Jira Cloud site where you can install apps. 
 
 Issue readers can see review data, including addresses, account IDs, timestamps and reasons. Issue editors can submit receipts. Project administrators can record decisions, including on their own submissions if they also have edit access. Check both authorized and restricted accounts before sharing. Keep secrets out of notes. Forge storage retains up to 24 receipts and 120 history entries per review.
 
-A decision records a Jira review only. It cannot change a payment discrepancy, sign transfers, issue refunds, transition the Jira issue or update the hosted Plenum workspace. The invoice is supplied by the reviewer. The app does not authenticate an export or prove that Plenum authorized the transfer.
+For manual reviews the reviewer supplies the invoice. The app does not authenticate an export. For linked issues, signed Plenum evidence is the source of truth and the web workspace can pull the decision. Neither path signs transfers, issues refunds or transitions Jira workflows. See [wallet and Jira setup](../WALLET-SETUP.md) for the optional connection and added Jira write permission.
 
 ## Share with judges
 

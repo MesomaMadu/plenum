@@ -1,3 +1,4 @@
+import WalletEntry from "../wallet-entry";
 import { AuthDashboard } from "../google";
 import { publicConfig } from "@/lib/privy";
 import { redirect } from "next/navigation";
@@ -8,7 +9,12 @@ export default function Page() {
   return (
     <>
       <script defer type="module" src="/plenum.js" />
-      <AuthDashboard config={config} />
+      {process.env.PLENUM_PRIVY_WALLETS === "1" &&
+      process.env.PLENUM_LOOPBACK_PREVIEW !== "1" ? (
+        <WalletEntry config={config} workspace />
+      ) : (
+        <AuthDashboard config={config} />
+      )}
     </>
   );
 }

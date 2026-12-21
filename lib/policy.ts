@@ -18,6 +18,33 @@ export type Intent = {
   commitment?: string;
   automatic?: boolean;
   submitted?: string;
+  watching?: string;
+  jira?:{key:string;version:number;revision:number;decision:"Pending"|"Approved"|"Rejected"};
+  receipts?: PaymentReceipt[];
+  reconciliation?: {
+    status:
+      | "Underpaid"
+      | "Overpaid"
+      | "Wrong recipient"
+      | "Possible duplicate"
+      | "Paid";
+    total: string;
+    balance: string;
+    reserved: number;
+    updated: number;
+    review?: { time: number; note: string };
+  };
+};
+// Chain units remain decimal strings through JSON and PostgreSQL.
+export type PaymentReceipt = {
+  tx: string;
+  hash: string;
+  block: number;
+  recipient: string;
+  amount: string;
+  time: number;
+  duplicate?: boolean;
+  reviewed?: boolean;
 };
 export const agents = ["buyer", "trust_check", "policy_guard"] as const;
 export type Role = (typeof agents)[number];
@@ -38,11 +65,7 @@ export type Draft = {
   cents: number;
 };
 export type Status =
-  | "Pending"
-  | "Approved"
-  | "Blocked"
-  | "Rejected"
-  | "Auto-approved";
+  "Pending" | "Approved" | "Blocked" | "Rejected" | "Auto-approved";
 export type Proof = { key: string; signature: string };
 export type Entry = Draft & {
   id: number;
@@ -97,9 +120,13 @@ export function recent(
         e.decision?.time ?? 0,
         e.payment?.confirmed ?? 0,
         e.payment?.time ?? 0,
+        e.payment?.reconciliation?.updated ?? 0,
       ) >
         now - 86400000
-        ? sum + e.cents
+        ? Math.min(
+            Number.MAX_SAFE_INTEGER,
+            sum + Math.max(e.cents, e.payment?.reconciliation?.reserved ?? 0),
+          )
         : sum,
     0,
   );

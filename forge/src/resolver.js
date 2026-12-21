@@ -13,19 +13,17 @@ const store = {
       entityName,
       conditions: new Filter().and("revision", test),
     });
-    const tx = kvs
-      .transact()
-      .set(
-        key,
-        {
-          revision: details.revision,
-          details: JSON.parse(JSON.stringify(details)),
-        },
-        guard(revision ? condition.equalTo(revision) : condition.notExists()),
-      );
-    if (claim)
+    const tx = kvs.transact().set(
+      key,
+      {
+        revision: details.revision,
+        details: JSON.parse(JSON.stringify(details)),
+      },
+      guard(revision ? condition.equalTo(revision) : condition.notExists()),
+    );
+    for (const item of claim ? [claim].flat() : [])
       tx.set(
-        claim,
+        item,
         { revision: 1, details: { issue: key } },
         guard(condition.notExists()),
       );
@@ -63,3 +61,35 @@ resolver.define("review", async ({ context, payload }) => {
   }
 });
 export const handler = resolver.getDefinitions();
+
+import { authenticate, sync } from "./sync";
+export async function receive(req) {
+  try {
+    const payload = authenticate(req, process.env.PLENUM_SYNC_SECRET);
+    const project = process.env.PLENUM_PROJECT_ID,
+      type = process.env.PLENUM_ISSUE_TYPE_ID;
+    if (!/^\d+$/.test(project) || !/^\d+$/.test(type)) throw Error();
+    const result = await sync(payload, store, async (id) => {
+      const res = await api.asApp().requestJira(route`/rest/api/3/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fields: {
+            project: { id: project },
+            issuetype: { id: type },
+            summary: "Review Plenum payment #" + id,
+          },
+        }),
+      });
+      if (!res.ok) throw Error();
+      return res.json();
+    });
+    return {
+      statusCode: 200,
+      headers: { "Content-Type": ["application/json"] },
+      body: JSON.stringify(result),
+    };
+  } catch {
+    return { statusCode: 403, body: "Sync unavailable" };
+  }
+}

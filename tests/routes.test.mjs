@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { agents, payload } from "../lib/policy.ts";
 
 // Exercise actual route handlers with an isolated REST adapter and test identities.
-async function routes(t) {
+async function routes(t, rpc) {
   const rows = new Map();
   const result = await build({
     stdin: {
@@ -44,6 +44,10 @@ async function routes(t) {
     PLENUM_PROFILE_TOKEN: "a".repeat(64),
   });
   t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (rpc && !opts.headers["x-plenum-owner"]) {
+      const { method, id } = JSON.parse(opts.body);
+      return Response.json({ id, result: rpc[method] });
+    }
     const query = new URL(url).searchParams;
     const owner = opts.headers["x-plenum-owner"];
     const row =
@@ -79,6 +83,89 @@ const draft = {
   project: "Harbor Point",
   cents: 894000,
 };
+test("workspace API watches a pending ID, persists verified credit and records an owner review", async (t) => {
+  const rpc = {
+    eth_chainId: "0xaa36a7",
+    eth_blockNumber: "0xc",
+    eth_getTransactionReceipt: null,
+    eth_getTransactionByHash: null,
+  };
+  const { api, rows } = await routes(t, rpc);
+  const url = "https://example.org/api/workspace";
+  const headers = {
+    "x-plenum-network": "ethereum",
+    "X-Plenum": "workspace",
+    "Content-Type": "application/json",
+    "test-subject": "alpha",
+  };
+  await api.GET(new Request(url, { headers }));
+  const row = [...rows.values()][0];
+  const sender = "0x" + "1".repeat(40),
+    tx = "0x" + "b".repeat(64),
+    now = Date.now();
+  row.state.entries = [
+    {
+      ...draft,
+      id: 1,
+      time: now,
+      cents: 100,
+      status: "Approved",
+      payment: { sender, time: now, start: 1, expires: now + 900000 },
+    },
+  ];
+  const write = (revision, command) =>
+    api.POST(
+      new Request(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          revision,
+          command: { mode: "payment", id: 1, ...command },
+        }),
+      }),
+    );
+  const verify = { kind: "confirm", tx };
+  assert.equal((await write(0, verify)).status, 503);
+  row.receipt_version = 2;
+  assert.equal((await write(0, { ...verify, amount: 100 })).status, 400);
+  assert.equal((await write(0, verify)).status, 200);
+  assert.equal(row.state.entries[0].payment.watching, tx);
+  assert.equal((await write(1, verify)).status, 202);
+  const blockHash = "0x" + "c".repeat(64);
+  rpc.eth_getTransactionReceipt = {
+    transactionHash: tx,
+    blockHash,
+    status: "0x1",
+    blockNumber: "0x8",
+    logs: [],
+  };
+  rpc.eth_getTransactionByHash = {
+    hash: tx,
+    blockHash,
+    from: sender,
+    to: draft.vendor,
+    input: "0x",
+    value: "0x" + 80000000000000n.toString(16),
+  };
+  rpc.eth_getBlockByNumber = {
+    hash: blockHash,
+    timestamp: Math.floor(now / 1000),
+  };
+  assert.equal((await write(1, verify)).status, 200);
+  assert.equal(row.state.entries[0].payment.watching, undefined);
+  assert.equal(row.state.entries[0].payment.reconciliation.status, "Underpaid");
+  assert.equal((await write(1, verify)).status, 409);
+  assert.equal(
+    (await write(2, { kind: "reviewPayment", note: "Requested balance" }))
+      .status,
+    200,
+  );
+  assert.equal(row.state.entries[0].payment.confirmed, undefined);
+  assert.equal(
+    row.state.entries[0].payment.reconciliation.review.note,
+    "Requested balance",
+  );
+});
 test("signed-in workflow issues scoped keys, accepts a real signature chain and isolates and revokes permissions", async (t) => {
   const { api, rows } = await routes(t);
   const app = "https://example.org";

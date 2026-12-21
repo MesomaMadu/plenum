@@ -267,7 +267,8 @@ function render() {
         section,
       );
   }
-  if (rights.edit) receiptForm(sample, r);
+  if (r.link) el("p","Evidence verified by Plenum. Add receipts there to reopen this review.");
+  else if (rights.edit) receiptForm(sample, r);
   const log = el("section", "");
   el("h3", "Review history", log);
   const list = el("ol", "", log);

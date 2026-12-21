@@ -1,3 +1,4 @@
+import WalletEntry from "../wallet-entry";
 import { SignIn } from "../tour";
 import { publicConfig } from "@/lib/privy";
 import { PrivyLogin } from "../google";
@@ -8,7 +9,13 @@ export default function Page() {
   const emailOnly = process.env.PLENUM_LOOPBACK_PREVIEW === "1";
   return (
     <SignIn>
-      <PrivyLogin config={publicConfig()} emailOnly={emailOnly} />
+      {process.env.PLENUM_PRIVY_WALLETS === "1" &&
+      !emailOnly &&
+      publicConfig().appId ? (
+        <WalletEntry config={publicConfig()} />
+      ) : (
+        <PrivyLogin config={publicConfig()} emailOnly={emailOnly} />
+      )}
     </SignIn>
   );
 }

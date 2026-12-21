@@ -3,6 +3,7 @@ import { sealIssuer } from "./issuer-store";
 import { initial, type Workspace } from "./policy";
 import type { Network } from "./networks";
 export type Row = {
+  receipt_version?: number;
   owner: string;
   state: Workspace;
   revision: number;

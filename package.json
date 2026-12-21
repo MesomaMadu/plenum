@@ -16,8 +16,13 @@
   "test:mongo": "node --experimental-strip-types --test tests/integration/mongo-store.test.mjs"
  },
  "dependencies": {
-  "@privy-io/js-sdk-core": "0.82.2",
+  "@privy-io/js-sdk-core": "0.83.0",
+  "@privy-io/react-auth": "3.54.0",
   "@scure/base": "1.2.6",
+  "@solana-program/memo": "0.16.0",
+  "@solana-program/system": "0.16.0",
+  "@solana-program/token": "0.19.0",
+  "@solana/kit": "8.7.0",
   "@solana/wallet-standard-features": "1.5.0",
   "@supabase/realtime-js": "2.120.0",
   "@wallet-standard/app": "^1.1.0",
@@ -27,6 +32,8 @@
   "lucide-react": "^1.31.0",
   "mongodb": "7.10.1",
   "next": "16.5.1",
+  "ox": "0.8.9",
+  "permissionless": "0.2.57",
   "react": "19.3.1",
   "react-dom": "19.3.1",
   "sharp": "^0.35.5",
