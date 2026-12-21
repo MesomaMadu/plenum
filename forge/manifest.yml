@@ -1,0 +1,35 @@
+modules:
+  jira:issuePanel:
+    - key: plenum-review
+      title: Plenum payments
+      icon: resource:panel;mark.svg
+      resource: panel
+      resolver:
+        function: review
+  function:
+    - key: review
+      handler: index.handler
+resources:
+  - key: panel
+    path: static
+permissions:
+  scopes:
+    - read:jira-work
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - address: https://sepolia.base.org
+        - address: https://ethereum-sepolia-rpc.publicnode.com
+        - address: https://api.devnet.solana.com
+app:
+  runtime:
+    name: nodejs22.x
+  storage:
+    entities:
+      - name: payment-review
+        attributes:
+          revision:
+            type: integer
+          details:
+            type: any
