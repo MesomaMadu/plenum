@@ -137,6 +137,8 @@ export class MongoStorage {
 
 let pending: Promise<MongoStorage> | undefined;
 export function getMongoStorage() {
+  if (process.env.PLENUM_MONGO_TRANSPORT === "render")
+    return import("./render-storage").then(({ renderStorage }) => renderStorage());
   if (!pending) pending=(async()=>{
     const uri=process.env.MONGODB_URI?.trim();
     if (!uri || !uri.startsWith("mongodb+srv://")) throw Error("MongoDB storage unavailable");
