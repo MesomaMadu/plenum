@@ -36,4 +36,4 @@ For manual reviews the reviewer supplies the invoice. The app does not authentic
 
 ## Share with judges
 
-After development checks pass, run `forge deploy -e production`. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), select the app, open Distribution, edit sharing, select Jira and save. Copy the installation link and verify it with a Jira site administrator on a separate test site before sending it to judges. See [Forge distribution](https://developer.atlassian.com/platform/forge/distribute-your-apps/).
+After development checks pass, run `forge deploy -e production`. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), select the app, open Distribution, choose Edit under Distribution controls, and select **Sharing with anyone** for external judges. **Sharing within organization** limits installations to your own organization. Select Jira and save changes. Copy the installation link and verify it with a Jira site administrator on a separate test site before sending it to judges. See [Forge distribution](https://developer.atlassian.com/platform/forge/distribute-your-apps/).
