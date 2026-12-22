@@ -1,4 +1,6 @@
 "use client";
+import { ReviewQueue } from "./review-queue";
+import { WalletPanel, type WalletSet } from "./wallet-panel";
 import NextImage from "next/image";
 import {
   useState,
@@ -44,6 +46,7 @@ import {
   chains,
   units,
   display,
+  displayRaw,
   address,
   short,
   validTx,
@@ -55,6 +58,8 @@ import type { AgentWallet } from "@/lib/wallet";
 import { ProfileEditor, Avatar, useProfile } from "./profile";
 import { useUpdates, type Feed } from "./use-updates";
 type Snapshot = {
+  reviewId: string;
+  jiraEnabled?: boolean;
   feed?: Feed;
   data: Workspace;
   revision: number;
@@ -71,11 +76,13 @@ const date = (t: number) =>
   });
 const tabs = ["Requests", "Policy", "Agents", "Activity"];
 const status = (e: Entry) =>
-  e.payment?.confirmed
-    ? "Paid"
-    : e.payment?.submitted
-      ? "Confirming"
-      : e.status;
+  e.payment?.watching
+    ? "Confirming"
+    : e.payment?.confirmed
+      ? "Paid"
+      : e.payment?.submitted
+        ? "Confirming"
+        : (e.payment?.reconciliation?.status ?? e.status);
 function downloadData(file: string, data: unknown) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
@@ -434,10 +441,13 @@ function Ask({ p, entries }: { p: Policy; entries: Entry[] }) {
   );
 }
 function Rules({
+  frozen, reviewId,
   p,
   save,
   busy,
 }: {
+  frozen: string[];
+  reviewId: string;
   p: Policy;
   save: (p: Policy) => void;
   busy: boolean;
@@ -446,7 +456,8 @@ function Rules({
   const [fields, edit] = useState(
     [p.auto, p.manager, p.limit].map((v) => String(v / chains[n].scale)),
   );
-  const [list, setList] = useState(p.trusted.join("\n"));
+  const [list, setList] = useState([...p.trusted,...frozen].join("\n"));
+  const [reviewer, setReviewer] = useState(p.reviewer || "");
   const [enabled, toggle] = useState(p.enabled);
   const [auto, manager, limit] = fields.map((v) => units(n, v));
   const addresses = list.trim()
@@ -456,6 +467,7 @@ function Rules({
         .map((v) => address(n, v))
     : [];
   const ok =
+    (!reviewer || (/^[a-f0-9]{64}$/.test(reviewer) && reviewer !== reviewId)) &&
     addresses.length <= 20 &&
     !addresses.includes("") &&
     new Set(addresses).size === addresses.length &&
@@ -468,7 +480,7 @@ function Rules({
       onSubmit={(ev) => {
         ev.preventDefault();
         if (ok)
-          save({ ...p, auto, manager, limit, enabled, trusted: addresses });
+          save({ ...p, auto, manager, limit, enabled, trusted: addresses, reviewer: reviewer || undefined });
       }}
     >
       <p>
@@ -477,7 +489,7 @@ function Rules({
       </p>
       {[
         "Auto-approve up to",
-        "Require a written reason above",
+        "Require two approvals above",
         "Block above",
       ].map((label, i) => (
         <label key={label}>
@@ -493,6 +505,12 @@ function Rules({
         </label>
       ))}
       <label>
+        Second reviewer’s ID
+        <input value={reviewer} onChange={e=>setReviewer(e.target.value.trim().toLowerCase())} placeholder="From their Policy tab on this network" />
+      </label>
+      <p>Above the second threshold, the owner and the assigned reviewer must both approve. Without a reviewer, those purchases stay blocked from payment.</p>
+      {reviewer && (reviewer === reviewId || !/^[a-f0-9]{64}$/.test(reviewer)) && <p className="error">Enter another account’s 64-character review ID.</p>}
+      <label>
         Trusted recipient addresses
         <textarea
           className="addr-input"
@@ -503,8 +521,7 @@ function Rules({
         />
       </label>
       <p>
-        Check the full addresses with your suppliers. Unlisted addresses are
-        blocked.
+        Check the full addresses with suppliers. After the first list, additions and replacements remain frozen until independently verified. Removing an address revokes trust immediately.
       </p>
       <label className="check">
         <input
@@ -802,17 +819,33 @@ function useLive(session: Session, n: Network) {
     syncError,
   };
 }
-export default function Dashboard({ session }: { session: Session }) {
+export default function Dashboard({
+  session,
+  wallets,
+}: {
+  session: Session;
+  wallets?: WalletSet;
+}) {
   const [n, network] = useState<Network>("base");
-  return <Console key={n} n={n} session={session} network={network} />;
+  return (
+    <Console
+      wallets={wallets}
+      key={n}
+      n={n}
+      session={session}
+      network={network}
+    />
+  );
 }
 function Console({
+  wallets,
   n,
   session,
   network,
 }: {
   n: Network;
   session: Session;
+  wallets?: WalletSet;
   network: (n: Network) => void;
 }) {
   const {
@@ -867,15 +900,62 @@ function Console({
   useEffect(() => {
     if (agent && (agent.policy !== p?.version || state?.stopped)) agent.stop();
   }, [p?.version, agent, state?.stopped]);
+  const [jiraError, jiraWarning] = useState(false);
+  const cursor = useRef(0);
+  useEffect(() => {
+    if (!s?.jiraEnabled || busy) return;
+    const queue = s.data.entries.filter(
+      ({ payment: p }) =>
+        p?.reconciliation &&
+        (p.jira
+          ? p.jira.version !== p.receipts?.length ||
+            p.jira.decision === "Pending"
+          : p.reconciliation.status !== "Paid"),
+    );
+    if (!queue.length) return;
+    let stopped = false;
+    let timer = setTimeout(sync, 2000);
+    async function sync() {
+      if (!document.hidden) {
+        const id = queue[cursor.current++ % queue.length].id;
+        try {
+          const res = await workspaceFetch(
+            session,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Plenum": "workspace",
+              },
+              body: JSON.stringify({ id }),
+            },
+            "/api/jira",
+            n,
+          );
+          if (!res.ok) throw Error();
+          if (!stopped) {
+            jiraWarning(false);
+            if ((await res.json()).changed) void refresh();
+          }
+        } catch {
+          if (!stopped) jiraWarning(true);
+        }
+      }
+      if (!stopped) timer = setTimeout(sync, 30000);
+    }
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [s, busy, n, session, refresh]);
   // Check submitted transactions after refresh, including those from another tab.
   useEffect(() => {
     if (!s || busy) return;
     const queue = s.data.entries.flatMap((e) =>
       (["payment", "anchor"] as const).flatMap((mode) => {
         const t = e[mode];
-        return t?.submitted && !t.confirmed
-          ? [{ id: e.id, mode, tx: t.submitted }]
-          : [];
+        const pendingTx = t?.watching || (!t?.confirmed && t?.submitted);
+        return pendingTx ? [{ id: e.id, mode, tx: pendingTx }] : [];
       }),
     );
     if (!queue.length) return;
@@ -951,7 +1031,9 @@ function Console({
   const entry = entries.find((e) => e.id === selected);
   const visible = entries.filter(
     (e) =>
-      (filter === "All" || filter === status(e)) &&
+      (filter === "All" ||
+        filter === status(e) ||
+        (filter === "Payment review" && needsReview(e))) &&
       [e.item, e.vendor, e.project, String(e.id)]
         .join(" ")
         .toLowerCase()
@@ -962,8 +1044,15 @@ function Console({
     0,
   );
   const pending = entries.filter((e) => e.status === "Pending").length;
+  function needsReview(e: Entry) {
+    const r = e.payment?.reconciliation;
+    return r && r.status !== "Paid" && !r.review;
+  }
+  const exceptions = entries.filter(needsReview);
   const confirming = entries.some((e) =>
-    [e.payment, e.anchor].some((it) => it?.submitted && !it.confirmed),
+    [e.payment, e.anchor].some(
+      (it) => it?.watching || (it?.submitted && !it.confirmed),
+    ),
   )
     ? confirmError
     : "";
@@ -987,10 +1076,18 @@ function Console({
     revision: number,
     auto?: AgentWallet,
     manualAddress?: string,
+    managed = false,
   ) {
-    const wallet = manualAddress
-      ? null
-      : auto || (await (await import("@/lib/wallet")).connect(n));
+    if (
+      managed &&
+      (!wallets?.accounts[n] || auto || manualAddress || mode !== "payment")
+    )
+      throw Error("Wallet unavailable");
+    const wallet = managed
+      ? wallets!.accounts[n]!
+      : manualAddress
+        ? null
+        : auto || (await (await import("@/lib/wallet")).connect(n));
     const from = wallet?.sender || address(n, manualAddress || "");
     if (!from) throw Error("Enter a valid sender.");
     const locked = await send(
@@ -1053,6 +1150,204 @@ function Console({
     if (it) {
       const tx = it.tx || it.submitted;
       const input = receiptFor === mode ? receipt : "";
+      const r = it.reconciliation;
+      if (pay && it.watching)
+        return (
+          <section className="col transaction">
+            <h3>Checking pending receipt</h3>
+            <a href={explorer(n, it.watching)} target="_blank" rel="noreferrer">
+              {short(it.watching)} ↗
+            </a>
+            <p>
+              Previous credit ·{" "}
+              {r
+                ? displayRaw(n, r.total)
+                : it.confirmed
+                  ? money(e.cents)
+                  : money(0)}
+              . Keep this workspace visible. Do not resend.
+            </p>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Stop checking this ID? This cannot undo a transfer. Check the explorer before taking any other action.",
+                  )
+                )
+                  mutate({ kind: "stopWatch", id: e.id, mode }, () =>
+                    setConfirmError(""),
+                  );
+              }}
+            >
+              Stop checking this ID
+            </button>
+          </section>
+        );
+      if (pay && (r || it.confirmed)) {
+        const balance = BigInt(r?.balance ?? "0");
+        const delta = displayRaw(n, String(balance < 0n ? -balance : balance));
+        const draft =
+          r?.status === "Wrong recipient"
+            ? "Investigate the destination with the sender. No credit was given for the misdirected transfer."
+            : balance < 0n
+              ? "Please check the receipts for request #" +
+                e.id +
+                " on " +
+                chain.label +
+                ". We verified " +
+                displayRaw(n, r!.total) +
+                " against " +
+                money(e.cents) +
+                ". Please arrange a refund of " +
+                delta +
+                " with the original sender after verifying the return address."
+              : "Please reconcile request #" +
+                e.id +
+                ". We verified " +
+                displayRaw(n, r?.total ?? "0") +
+                " against " +
+                money(e.cents) +
+                ". The remaining balance is " +
+                delta +
+                ". Check outstanding transactions before authorizing any further payment.";
+        return (
+          <section className="col transaction" aria-live="polite">
+            <h3>Reconciliation agent · {r?.status ?? "Paid"}</h3>
+            {s?.jiraEnabled && (it.jira || r?.status !== "Paid") && (
+              <p role="status">
+                Jira ·{" "}
+                {it.jira && it.jira.version === it.receipts?.length
+                  ? it.jira.key + " · " + it.jira.decision
+                  : "Awaiting sync"}
+                {jiraError ? " · Retrying connection" : ""}
+              </p>
+            )}
+            <p>
+              Approved {money(e.cents)} · Verified{" "}
+              {r ? displayRaw(n, r.total) : money(e.cents)}
+            </p>
+            <strong>
+              {balance === 0n
+                ? "Approved amount matched"
+                : balance > 0n
+                  ? "Outstanding " + delta
+                  : "Excess " + delta}
+            </strong>
+            <p>
+              From {it.sender} · {chain.label}
+            </p>
+            {it.receipts?.map((a) => (
+              <div className="line-live" key={a.tx}>
+                <a target="_blank" rel="noreferrer" href={explorer(n, a.tx)}>
+                  {short(a.tx)} ↗
+                </a>
+                {" · "}
+                {displayRaw(n, a.amount)}
+                {a.duplicate && " · Possible duplicate"}
+                {a.recipient !== e.vendor && (
+                  <p>Excluded · Sent to {a.recipient}</p>
+                )}
+              </div>
+            ))}
+            {!r && tx && (
+              <a target="_blank" rel="noreferrer" href={explorer(n, tx)}>
+                View original receipt ↗
+              </a>
+            )}
+            {r && r.status !== "Paid" && (
+              <>
+                <h4>
+                  {r.status === "Wrong recipient"
+                    ? "Owner alert"
+                    : balance < 0n
+                      ? "Refund request draft"
+                      : "Balance request draft"}
+                </h4>
+                <p>{draft}</p>
+                {r.status !== "Wrong recipient" && (
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      downloadData("review-" + e.id, {
+                        message: draft,
+                        network: n,
+                        transactions: it.receipts
+                          ?.filter((a) => a.recipient === e.vendor)
+                          .map((a) => a.tx),
+                      })
+                    }
+                  >
+                    Download draft
+                  </button>
+                )}
+                <p>
+                  Nothing has been sent or refunded. Review with the other party
+                  separately.
+                </p>
+                {r.review ? (
+                  <p>Reviewed · {r.review.note}</p>
+                ) : (
+                  <>
+                    <label>
+                      Owner review note
+                      <textarea
+                        maxLength={300}
+                        value={note}
+                        onChange={(v) => editNote(v.target.value)}
+                      />
+                    </label>
+                    <button
+                      className="secondary"
+                      disabled={busy || !note.trim()}
+                      onClick={() =>
+                        mutate(
+                          {
+                            kind: "reviewPayment",
+                            id: e.id,
+                            mode: "payment",
+                            note: note.trim(),
+                          },
+                          () => editNote(""),
+                        )
+                      }
+                    >
+                      Record review
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            <p>
+              Only submit transfers for this request made within the original
+              window ending {date(it.expires)}. Do not resend.
+            </p>
+            <label>
+              Additional transaction ID
+              <input
+                value={input}
+                onChange={(v) => {
+                  setReceiptFor(mode);
+                  setReceipt(v.target.value.trim());
+                }}
+              />
+            </label>
+            <button
+              className="secondary"
+              disabled={busy || !validTx(n, input)}
+              onClick={() =>
+                mutate({ kind: "confirm", mode, id: e.id, tx: input }, () => {
+                  setReceipt("");
+                  editNote("");
+                })
+              }
+            >
+              Check additional receipt
+            </button>
+          </section>
+        );
+      }
       return (
         <div className="col transaction" key={mode}>
           <h3>
@@ -1168,11 +1463,25 @@ function Console({
           onClick={() => void run(() => start(e, mode, s!.revision))}
         >
           {pay
-            ? "Pay " + money(e.cents) + " with wallet"
+            ? "Pay " + money(e.cents) + " with external wallet"
             : "Record approval on " + chain.label}
         </button>
         {pay ? (
           <>
+            {wallets?.accounts[n] && (
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    start(e, mode, s!.revision, undefined, undefined, true),
+                  )
+                }
+              >
+                Pay {money(e.cents)} with {n === "base" ? "smart" : "embedded"}{" "}
+                wallet
+              </button>
+            )}
             <button className="link" onClick={() => manual(!external)}>
               Use another device or external wallet
             </button>
@@ -1310,6 +1619,14 @@ function Console({
           <RotateCw size={16} />
         </button>
       </div>
+      {wallets && (
+        <WalletPanel
+          key={wallets.accounts[n]?.sender ?? n}
+          wallets={wallets}
+          entries={entries}
+          n={n}
+        />
+      )}
       {(syncError || (!panel && error) || confirming) && (
         <div className="sync-msg" role="status">
           {syncError || error || confirming}
@@ -1352,6 +1669,27 @@ function Console({
               </div>
             ))}
           </div>
+          {exceptions.length > 0 && (
+            <div className="card-live row setup">
+              <ShieldCheck />
+              <div>
+                <h2>Payment review · {exceptions.length}</h2>
+                <p>
+                  Check outstanding balances, excess transfers and recipient
+                  alerts.
+                </p>
+              </div>
+              <button
+                className="secondary"
+                onClick={() => {
+                  search("");
+                  filterBy("Payment review");
+                }}
+              >
+                Review payments
+              </button>
+            </div>
+          )}
           {!p.trusted.length && (
             <div className="card-live row setup">
               <ShieldCheck />
@@ -1389,6 +1727,11 @@ function Console({
                   "Rejected",
                   "Blocked",
                   "Confirming",
+                  "Payment review",
+                  "Underpaid",
+                  "Overpaid",
+                  "Wrong recipient",
+                  "Possible duplicate",
                   "Paid",
                 ]}
               />
@@ -1433,7 +1776,7 @@ function Console({
               </button>
             </div>
             <p>Per recipient over a rolling 24 hours · v{p.version}</p>
-            {["Auto-approve up to", "Written reason above", "Block above"].map(
+            {["Auto-approve up to", "Two approvals above", "Block above"].map(
               (k, i) => (
                 <div className="line-live row" key={k}>
                   {k}
@@ -1442,12 +1785,18 @@ function Console({
               ),
             )}
             <p>
-              Only the signed-in workspace owner can review a pending request.
-              Approval and payment are separate.
+              {p.reviewer ? "Second reviewer assigned" : "No second reviewer assigned"} · High-value purchases require both accounts. Approval never sends funds.
+            </p>
+            {p.reviewer && <code>{p.reviewer}</code>}
+            <p>Set your reviewer before creating a high-value request.
             </p>
           </section>
           <section className="card-live col">
             <h2>Trusted recipients</h2>
+            {state.frozen?.map(v=><div key={v} className="line-live caution">
+              <strong>Frozen · Awaiting independent verification</strong>
+              <p><code>{v}</code></p>
+            </div>)}
             {!p.trusted.length && <p>There are no trusted addresses yet.</p>}
             {p.trusted.map((v) => (
               <div className="line-live" key={v}>
@@ -1458,6 +1807,7 @@ function Console({
               </div>
             ))}
           </section>
+          <ReviewQueue session={session} n={n} id={s.reviewId} />
         </div>
       )}
       {tab === "Agents" && (
@@ -1477,6 +1827,23 @@ function Console({
               Each request uses three single-use browser signing keys. Review or
               export their passports from the request.
             </p>
+            <h2>Payment reconciliation agent</h2>
+            <p>
+              Checks submitted transaction IDs against approved requests. It
+              totals verified transfers, flags discrepancies and drafts
+              follow-ups. Only you can act on a draft. Pending checks run while
+              this workspace is visible.
+            </p>
+            <button
+              className="secondary"
+              onClick={() => {
+                search("");
+                filterBy("Payment review");
+                go("Requests");
+              }}
+            >
+              Review payments ({exceptions.length})
+            </button>
             <h2>Agent wallet</h2>
             <p>
               By default, every payment requires wallet confirmation. You can
@@ -1658,6 +2025,8 @@ function Console({
           {panel === "Edit policy" && (
             <Rules
               key={p.version}
+              frozen={state.frozen ?? []}
+              reviewId={s.reviewId}
               p={p}
               busy={busy}
               save={(policy) => mutate({ kind: "policy", policy })}
@@ -1799,7 +2168,9 @@ function Console({
                 <code>{entry.vendor}</code>
               </div>
               <p>{entry.reason}</p>
-              {entry.decision && (
+              {entry.firstApproval && <p>Owner approved · {entry.firstApproval.note} · {date(entry.firstApproval.time)}</p>}
+              {entry.secondApproval && <p>Second approval · {entry.secondApproval.note} · {date(entry.secondApproval.time)}</p>}
+              {entry.decision && !entry.secondApproval && (
                 <p>
                   Decision · {entry.decision.note || entry.status} ·{" "}
                   {date(entry.decision.time)}
@@ -1815,6 +2186,7 @@ function Console({
               {entry.status === "Pending" && (
                 <>
                   <label>
+                    {entry.tier === 2 && <p>{entry.firstApproval ? "Awaiting your second reviewer. Share your review ID from Policy." : p.reviewer ? "Your approval sends this to the second reviewer." : "Assign a reviewer under Policy and submit a new request."}</p>}
                     Review note
                     {entry.tier === 2 ? " (required to approve)" : ""}
                     <textarea
@@ -1838,7 +2210,7 @@ function Console({
                             (paused ||
                               entry.version !== p.version ||
                               time >= entry.time + 86400000 ||
-                              (entry.tier === 2 && !note.trim())))
+                              (entry.tier === 2 && (!note.trim() || !p.reviewer || !!entry.firstApproval))))
                         }
                         onClick={() =>
                           mutate(
@@ -1852,7 +2224,7 @@ function Console({
                           )
                         }
                       >
-                        {approve ? "Approve" : "Reject"}
+                        {approve ? entry.tier === 2 ? entry.firstApproval ? "Awaiting review" : "Approve first" : "Approve" : "Reject"}
                       </button>
                     ))}
                   </div>

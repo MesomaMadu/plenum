@@ -1,3 +1,4 @@
+import { destination } from "@/lib/jira";
 import { publicConfig, privyOwner } from "@/lib/privy";
 import { openIssuer } from "@/lib/issuer-store";
 import { hexDigest, mongoStorageEnabled } from "@/lib/db";
@@ -97,16 +98,47 @@ async function handle(req: Request) {
         : conflict();
     }
     try {
+      if (c.kind === "policy" && c.policy.reviewer === row.owner)
+        return reply({ error: "Choose another Plenum account as reviewer." }, 400);
       if (c.kind === "grant") {
         if (!projectName(c.project)) throw Error();
         token = await issueGrant(state, row.integration, c, now);
       } else if (
         c.kind === "reserve" ||
+        c.kind === "reviewPayment" ||
+        c.kind === "stopWatch" ||
         c.kind === "confirm" ||
         c.kind === "cancel" ||
         c.kind === "submitted"
       ) {
-        await settle(state, c, authority.publicKey, now);
+        if (
+          c.mode === "payment" &&
+          !mongoStorageEnabled() &&
+          row.receipt_version !== 2
+        )
+          throw new Unavailable(
+            "Payment reconciliation requires the database update. Do not send a payment.",
+          );
+        try {
+          await settle(state, c, authority.publicKey, now);
+        } catch (error) {
+          const payment = state.entries.find((e) => e.id === c.id)?.payment;
+          if (
+            c.kind !== "confirm" ||
+            c.mode !== "payment" ||
+            !payment ||
+            payment.watching ||
+            (payment.submitted && !payment.confirmed) ||
+            !(error instanceof PaymentError) ||
+            error.message !== waitMessage
+          )
+            throw error;
+          payment.watching = c.tx;
+          (state.events ??= []).unshift({
+            time: now,
+            label: "#" + c.id + " · Watching pending receipt · " + c.tx,
+          });
+        }
       } else {
         if (
           c.kind === "create" &&
@@ -127,7 +159,7 @@ async function handle(req: Request) {
           )
             throw Error();
         }
-        await update(state, c, now);
+        await update(state, c, now, row.owner);
         if (c.kind === "create") {
           await attest(state.entries[0], authority, state.epoch ?? 0);
           if (!matchesChallenge(row.challenge, c, revision, Date.now()))
@@ -163,11 +195,15 @@ async function handle(req: Request) {
     row = changed;
   }
   return reply({
-    feed: mongoStorageEnabled() ? undefined : {
-      url: process.env.SUPABASE_URL?.trim().replace(/\/$/, ""),
-      key: process.env.SUPABASE_PUBLISHABLE_KEY?.trim(),
-      topic: await hexDigest("plenum/notify/v1/" + row.owner),
-    },
+    reviewId: row.owner,
+    jiraEnabled: !!destination(owner, appId),
+    feed: mongoStorageEnabled()
+      ? undefined
+      : {
+          url: process.env.SUPABASE_URL?.trim().replace(/\/$/, ""),
+          key: process.env.SUPABASE_PUBLISHABLE_KEY?.trim(),
+          topic: await hexDigest("plenum/notify/v1/" + row.owner),
+        },
     data: {
       ...row.state,
       grants: row.state.grants?.map(

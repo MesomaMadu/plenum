@@ -73,6 +73,7 @@ const policy = z
         manager: amount,
         limit: amount,
         enabled: z.boolean(),
+        reviewer: z.string().regex(/^[0-9a-f]{64}$/).optional(),
         trusted: z.array(z.string().max(60)).max(20),
         version: integer,
         time: integer,
@@ -140,6 +141,21 @@ export const settlementCommands = [
   z.object({ kind: z.literal("submitted"), ...intent, tx }).strict(),
   z.object({ kind: z.literal("confirm"), ...intent, tx }).strict(),
   z.object({ kind: z.literal("cancel"), ...intent }).strict(),
+  z
+    .object({
+      kind: z.literal("stopWatch"),
+      id: integer,
+      mode: z.literal("payment"),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("reviewPayment"),
+      id: integer,
+      mode: z.literal("payment"),
+      note: z.string().trim().min(1).max(300),
+    })
+    .strict(),
 ] as const;
 export const envelope = z
   .object({

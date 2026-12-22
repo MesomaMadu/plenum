@@ -2337,3 +2337,8 @@ dialog:has(.confirm-signout) {
     min-width: 34px;
   }
 }
+
+.wallet-details {margin:12px 0;padding:14px 18px;border:1px solid #8093b84d;border-radius:14px;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+.wallet-details summary {cursor:pointer;font-weight:600}
+.wallet-details p {margin:8px 0}
+.wallet-details a {color:inherit;text-decoration:underline}

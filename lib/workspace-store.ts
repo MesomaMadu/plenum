@@ -3,6 +3,7 @@ import { sealIssuer } from "./issuer-store";
 import { initial, type Workspace } from "./policy";
 import type { Network } from "./networks";
 export type Row = {
+  receipt_version?: number;
   owner: string;
   state: Workspace;
   revision: number;
@@ -107,4 +108,15 @@ export async function save(
   if (res.status === 409) return;
   if (!res.ok) throw Error("Storage unavailable");
   return ((await res.json()) as Row[])[0];
+}
+
+// Callers must check the authenticated reviewer against the active policy
+// before returning any fields. This lookup never provisions a workspace.
+export async function reviewRow(owner: string) {
+  if (!/^[a-f0-9]{64}$/.test(owner)) return;
+  if (mongoStorageEnabled()) {
+    const { getMongoStorage } = await import("./mongo-store");
+    return (await getMongoStorage()).readWorkspace(owner);
+  }
+  return read(owner, "?owner=eq." + owner);
 }

@@ -82,6 +82,22 @@ export function validTx(n: Network, tx: string) {
 export const rawAmount = (n: Network, v: number) =>
   BigInt(v) *
   (n === "base" ? 10000n : n === "ethereum" ? 1000000000000n : 1000n);
+export function displayRaw(n: Network, raw: string) {
+  const unit = rawAmount(n, chains[n].scale);
+  const amount = BigInt(raw);
+  const absolute = amount < 0n ? -amount : amount;
+  const fraction = (absolute % unit)
+    .toString()
+    .padStart(unit.toString().length - 1, "0")
+    .replace(/0+$/, "");
+  return (
+    (amount < 0n ? "-" : "") +
+    (absolute / unit).toLocaleString("en-US") +
+    (fraction ? "." + fraction : "") +
+    " " +
+    chains[n].symbol
+  );
+}
 export function transferData(to: string, value: number) {
   return (
     "0xa9059cbb" +

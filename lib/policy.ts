@@ -1,6 +1,6 @@
 import type { Passport } from "./authority";
 import { display, address, chains, type Network } from "./networks.ts";
-export const roles = ["Buyer agent", "Owner", "Owner with a reason"];
+export const roles = ["Buyer agent", "Owner", "Owner and second reviewer"];
 export const projectName = (v: string) =>
   !!v &&
   v.length <= 60 &&
@@ -18,6 +18,33 @@ export type Intent = {
   commitment?: string;
   automatic?: boolean;
   submitted?: string;
+  watching?: string;
+  jira?:{key:string;version:number;revision:number;decision:"Pending"|"Approved"|"Rejected"};
+  receipts?: PaymentReceipt[];
+  reconciliation?: {
+    status:
+      | "Underpaid"
+      | "Overpaid"
+      | "Wrong recipient"
+      | "Possible duplicate"
+      | "Paid";
+    total: string;
+    balance: string;
+    reserved: number;
+    updated: number;
+    review?: { time: number; note: string };
+  };
+};
+// Chain units remain decimal strings through JSON and PostgreSQL.
+export type PaymentReceipt = {
+  tx: string;
+  hash: string;
+  block: number;
+  recipient: string;
+  amount: string;
+  time: number;
+  duplicate?: boolean;
+  reviewed?: boolean;
 };
 export const agents = ["buyer", "trust_check", "policy_guard"] as const;
 export type Role = (typeof agents)[number];
@@ -28,6 +55,7 @@ export type Policy = {
   limit: number;
   enabled: boolean;
   trusted: string[];
+  reviewer?: string;
   version: number;
   time: number;
 };
@@ -38,11 +66,7 @@ export type Draft = {
   cents: number;
 };
 export type Status =
-  | "Pending"
-  | "Approved"
-  | "Blocked"
-  | "Rejected"
-  | "Auto-approved";
+  "Pending" | "Approved" | "Blocked" | "Rejected" | "Auto-approved";
 export type Proof = { key: string; signature: string };
 export type Entry = Draft & {
   id: number;
@@ -58,6 +82,8 @@ export type Entry = Draft & {
   nonce?: string;
   payment?: Intent;
   anchor?: Intent;
+  firstApproval?: { by: string; time: number; note: string };
+  secondApproval?: { by: string; time: number; note: string };
   decision?: { time: number; note: string };
 };
 export type Grant = {
@@ -72,6 +98,7 @@ export type Grant = {
 };
 export type Workspace = {
   policies: Policy[];
+  frozen?: string[];
   entries: Entry[];
   grants?: Grant[];
   stopped?: boolean;
@@ -97,9 +124,13 @@ export function recent(
         e.decision?.time ?? 0,
         e.payment?.confirmed ?? 0,
         e.payment?.time ?? 0,
+        e.payment?.reconciliation?.updated ?? 0,
       ) >
         now - 86400000
-        ? sum + e.cents
+        ? Math.min(
+            Number.MAX_SAFE_INTEGER,
+            sum + Math.max(e.cents, e.payment?.reconciliation?.reserved ?? 0),
+          )
         : sum,
     0,
   );
@@ -259,7 +290,7 @@ export type Command =
 function safe(n: number) {
   return Number.isSafeInteger(n) && n >= 0 && n <= 9999999999;
 }
-export async function update(state: Workspace, c: Command, now: number) {
+export async function update(state: Workspace, c: Command, now: number, actor?: string) {
   const p = state.policies[0];
   if (c.kind === "emergency") {
     if (typeof c.stop !== "boolean" || c.stop === !!state.stopped)
@@ -338,13 +369,27 @@ export async function update(state: Workspace, c: Command, now: number) {
       !trusted.every((v) => !!v && v === address(p.network, v))
     )
       throw Error("Invalid policy");
+    const requested = [...new Set(trusted)];
+    // There is no stable supplier ID in older policies. Treat every new
+    // destination after initial enrollment as a potential replacement.
+    const enrolled = state.policies.some(x => x.trusted.length > 0);
+    const added = enrolled ? requested.filter(v => !p.trusted.includes(v)) : [];
+    const removed = p.trusted.filter(v => !requested.includes(v));
+    state.frozen = added;
+    for (const v of removed)
+      (state.events ??= []).unshift({ time: now, label: "Recipient removed · " + v });
+    for (const v of added)
+      (state.events ??= []).unshift({ time: now, label: "Frozen pending verification · " + v });
+    if (p.reviewer !== c.policy.reviewer)
+      (state.events ??= []).unshift({time: now, label: "Reviewer updated · " + (c.policy.reviewer || "None")});
     state.policies.unshift({
       network: p.network,
       auto,
       manager,
       limit,
       enabled,
-      trusted: [...new Set(trusted)],
+      trusted: requested.filter(v => !added.includes(v)),
+      reviewer: c.policy.reviewer,
       version: p.version + 1,
       time: now,
     });
@@ -384,6 +429,13 @@ export async function update(state: Workspace, c: Command, now: number) {
         )
           throw Error("Unverified record");
       }
+    }
+    if (c.approve && e.tier === 2) {
+      if (!actor || !p.reviewer || actor === p.reviewer || e.firstApproval || e.version !== p.version)
+        throw Error("Independent approval required");
+      e.firstApproval = { by: actor, note: c.note, time: now };
+      (state.events ??= []).unshift({time: now, label: "#" + e.id + " · Owner approved · Awaiting second reviewer"});
+      return state;
     }
     e.status = c.approve ? "Approved" : "Rejected";
     e.decision = { time: now, note: c.note };

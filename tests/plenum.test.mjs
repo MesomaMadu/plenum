@@ -323,18 +323,20 @@ test("24h supplier totals include pending orders across projects but exclude rej
   assert.equal(s.entries[0].status, "Blocked");
   assert.equal(recent(s.entries, a.vendor, now + 6), 60000);
 });
-test("a split request can be approved once without double-counting itself", async () => {
+test("a split request needs a second reviewer without double-counting itself", async () => {
   const s = structuredClone(state);
   await update(s, await issue({ ...draft, cents: 400000 }), now);
   await update(s, await issue({ ...draft, cents: 700000 }, 400000), now + 1);
   const e = s.entries[0];
   assert.equal(e.tier, 2);
+  s.policies[0].reviewer = "b".repeat(64);
   await update(
     s,
     { kind: "decide", id: e.id, approve: true, note: "Checked" },
-    now + 2,
+    now + 2, "a".repeat(64),
   );
-  assert.equal(e.status, "Approved");
+  assert.equal(e.status, "Pending");
+  assert.equal(e.firstApproval.note, "Checked");
 });
 test("workspace passports bind each key and scope to a request and expire or revoke independently of the signature", async () => {
   const s = structuredClone(state);
@@ -457,4 +459,14 @@ test("Privy access tokens must be signed for this app and session by the expecte
     null,
   );
   assert.equal(await privyOwner(new Request("https://example.org"), id), null);
+});
+
+test("removing the last recipient and adding it again never resets initial enrollment", async () => {
+  const s = structuredClone(state);
+  await update(s, {kind:"policy", policy:{...p, trusted:[]}}, now);
+  await update(s, {kind:"policy", policy:{...s.policies[0], trusted:[draft.vendor]}}, now+1);
+  assert.deepEqual(s.frozen, [draft.vendor]);
+  assert.equal(evaluate({...draft, cents:1},s.policies[0]).status,"Blocked");
+  await update(s,{kind:"policy",policy:{...s.policies[0],trusted:[draft.vendor]}},now+2);
+  assert.deepEqual(s.policies[0].trusted,[]);
 });

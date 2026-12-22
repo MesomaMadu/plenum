@@ -127,7 +127,12 @@ export type Session = {
 export async function workspaceFetch(
   session?: Session,
   options: RequestInit = {},
-  path: "/api/profile" | "/api/workspace" | "/api/network" = "/api/workspace",
+  path:
+    | "/api/review"
+    | "/api/jira"
+    | "/api/profile"
+    | "/api/workspace"
+    | "/api/network" = "/api/workspace",
   network?: Network,
 ) {
   const headers = new Headers(options.headers);

@@ -12,7 +12,7 @@ const profile = z.object({
 }).strict();
 const state = z.object({
   policies: z.array(z.object({network:z.enum(["base","ethereum","solana"])}).passthrough()).length(1),
-  entries: z.array(z.object({id:z.number().int().nonnegative().safe(),payment:z.object({hash:tx.optional()}).passthrough().optional()}).passthrough()),
+  entries: z.array(z.object({id:z.number().int().nonnegative().safe(),vendor:z.string().optional(),payment:z.object({hash:tx.optional(),receipts:z.array(z.object({recipient:z.string(),hash:tx}).passthrough()).optional()}).passthrough().optional()}).passthrough()),
 }).passthrough();
 const workspace = z.object({
   owner, integration: uuid, revision:z.number().int().nonnegative().safe(),lock_id:uuid,
@@ -20,7 +20,8 @@ const workspace = z.object({
     try {return z.object({publicKey:z.string().min(1),secret:z.string().min(1),iv:z.string().min(1)}).strict().safeParse(JSON.parse(value)).success} catch {return false}
   }), state,
 }).strict();
-const receipt=z.object({tx,owner,request_id:z.number().int().nonnegative().safe()}).strict();
+const numeric=z.number().int().nonnegative().safe();
+const receipt=z.union([z.object({tx,owner,request_id:numeric}).strict(),z.object({tx,owner,request_id:z.string().regex(/^\d+:[1-9]\d*$/),original_request_id:numeric}).strict().refine(r=>r.request_id.startsWith(r.original_request_id+":"))]);
 const schema=z.object({version:z.literal(1),profiles:z.array(profile),workspaces:z.array(workspace),receipts:z.array(receipt)}).strict();
 export type Snapshot=z.infer<typeof schema>;
 function unique(values: string[], kind: string) {
@@ -37,8 +38,13 @@ export function validateSnapshot(input: unknown):Snapshot {
   const claims=new Set(s.receipts.map(v=>JSON.stringify([v.tx,v.owner,v.request_id])));
   for(const row of s.workspaces) {
     unique(row.state.entries.map(e=>String(e.id)),"workspace request");
-    for(const entry of row.state.entries) if(entry.payment?.hash && !claims.has(JSON.stringify([entry.payment.hash,row.owner,entry.id])))
-      throw Error("Missing matching receipt owner/request");
+    for(const entry of row.state.entries){
+      const hashes=new Set(entry.payment?.receipts?.filter(r=>r.recipient===entry.vendor).map(r=>r.hash));
+      if(entry.payment?.hash)hashes.add(entry.payment.hash);
+      [...hashes].forEach((hash,index)=>{
+        if(!claims.has(JSON.stringify([hash,row.owner,index?entry.id+":"+index:entry.id])))throw Error("Missing matching receipt owner/request");
+      });
+    }
   }
   // Preserve even historical/orphan registry rows: deleting them could allow
   // an already-used transaction to settle another request.

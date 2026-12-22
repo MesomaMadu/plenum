@@ -96,6 +96,13 @@ test("receipt claims are transactional and globally single-use across workspaces
   const after = await storage.readWorkspace(winner.owner);
   assert.equal(after.state.entries[0].payment.hash,hash);
   assert.equal(await db.collection("plenum_receipts").countDocuments(),1);
+  const vendor="vendor";
+  const receipts=[{recipient:vendor,hash},{recipient:vendor,hash:otherHash},{recipient:"wrong",hash:"0x"+"4".repeat(64)}];
+  const multi={id:1,vendor,payment:{receipts,hash:otherHash}};
+  const saved=await storage.saveWorkspace(after,{state:{...workspace(),entries:[multi]},revision:after.revision+1,challenge:null});
+  assert.ok(saved);
+  assert.equal(await db.collection("plenum_receipts").countDocuments(),2);
+  assert.equal(await storage.saveWorkspace(untouched,{state:{...workspace(),entries:[claim(2,otherHash)]},revision:untouched.revision+1,challenge:null}),null);
 });
 
 test("Mongo-backed authenticated API opens the workspace, isolates profiles and fails closed", async (t) => {
