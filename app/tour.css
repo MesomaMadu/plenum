@@ -1199,11 +1199,14 @@
 }
 .scrolling {
   display: block;
-  background: linear-gradient(162deg, #163d9a, #06163f 44%, #0b2973);
-  padding-top: clamp(16px, 3.8svh, 58px);
+  background: #fff;
+  padding: 0;
 }
 .scrolling .landing-shell {
-  margin: auto;
+  margin: 0;
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
   background: white;
 }
 .scrolling .land-nav {
@@ -1217,7 +1220,7 @@
   scroll-margin-top: 80px;
 }
 .scrolling .stage-p {
-  min-height: min(78svh, 890px);
+  min-height: calc(100svh - 80px);
   overflow: clip;
   background:
     radial-gradient(ellipse at 91% 57%, #e0ebff, transparent 55%),
