@@ -10,7 +10,7 @@ import {
   Unavailable,
   waitMessage,
 } from "@/lib/settlement";
-import { save, workspaceRow } from "@/lib/workspace-store";
+import { save, workspaceRow, WorkspaceReadError } from "@/lib/workspace-store";
 import {
   boundedBody,
   envelope,
@@ -192,6 +192,11 @@ async function workspace(req: Request) {
   try {
     return await handle(req);
   } catch (err) {
+    if (err instanceof WorkspaceReadError) {
+      // Log only the HTTP status or a fixed category, never URLs or user data.
+      console.warn("workspace_read_unavailable", err.reason);
+      return reply({ code: "storage_unavailable", error: err.message }, 503);
+    }
     return reply(
       {
         error:

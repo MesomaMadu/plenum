@@ -12,12 +12,37 @@ export type Row = {
   challenge: string | null;
 };
 const table = "plenum_workspaces";
+export class WorkspaceReadError extends Error {
+  constructor(readonly reason: "connection" | "configuration" | "response" | number) {
+    super("Workspace storage is unavailable. Plenum will reconnect automatically while this tab is open.");
+  }
+}
+
+// Only retry the database SELECT. A workspace GET may also create a row,
+// so replaying the whole request here would risk repeating a write.
+async function select(owner: string, path: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await store(owner, table + path);
+      if (res.ok) return res;
+      await res.body?.cancel().catch(() => {});
+      if (attempt || ![502, 503, 504].includes(res.status) || res.headers.has("retry-after"))
+        throw new WorkspaceReadError(res.status);
+    } catch (error) {
+      if (error instanceof WorkspaceReadError) throw error;
+      if (error instanceof Error && error.message === "Storage unavailable")
+        throw new WorkspaceReadError("configuration");
+      if (attempt || !(error instanceof TypeError))
+        throw new WorkspaceReadError("connection");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+}
 async function read(owner: string, path: string) {
-  const res = await store(owner, table + path);
-  if (!res.ok) throw Error("Read unavailable");
-  const result = (await res.json()) as Row[];
+  const res = await select(owner, path);
+  const result = (await res.json().catch(() => null)) as Row[] | null;
   if (!Array.isArray(result) || result.length > 1)
-    throw Error("Invalid result");
+    throw new WorkspaceReadError("response");
   return result[0];
 }
 export async function byGrant(id: string) {

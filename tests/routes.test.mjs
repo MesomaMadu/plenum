@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { agents, payload } from "../lib/policy.ts";
 
 // Exercise actual route handlers with an isolated REST adapter and test identities.
-async function routes(t) {
+async function routes(t, intercept) {
   const rows = new Map();
   const result = await build({
     stdin: {
@@ -44,6 +44,8 @@ async function routes(t) {
     PLENUM_PROFILE_TOKEN: "a".repeat(64),
   });
   t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const response = intercept?.(opts.method);
+    if (response) return response;
     const query = new URL(url).searchParams;
     const owner = opts.headers["x-plenum-owner"];
     const row =
@@ -73,6 +75,46 @@ async function routes(t) {
   });
   return { rows, api };
 }
+test("a short database outage retries only the read and creates one workspace", async (t) => {
+  const calls = [];
+  const { api, rows } = await routes(t, (method) => {
+    calls.push(method);
+    if (calls.length === 1) return new Response(null, { status: 502 });
+  });
+  const res = await api.GET(new Request("https://example.org/api/workspace", {
+    headers: { "test-subject": "alpha", "x-plenum-network": "base" },
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls, ["GET", "GET", "POST"]);
+  assert.equal(rows.size, 1);
+});
+
+test("unavailable storage leaves existing records intact and recovers on refresh", async (t) => {
+  const calls = [];
+  let down = false;
+  const { api, rows } = await routes(t, (method) => {
+    if (down) {
+      calls.push(method);
+      throw new TypeError("private connection details");
+    }
+  });
+  const get = () => api.GET(new Request("https://example.org/api/workspace", {
+    headers: { "test-subject": "alpha", "x-plenum-network": "base" },
+  }));
+  const before = await (await get()).json();
+  down = true;
+  const failed = await get();
+  assert.equal(failed.status, 503);
+  const body = await failed.json();
+  assert.equal(body.code, "storage_unavailable");
+  assert.doesNotMatch(body.error, /private connection/);
+  assert.deepEqual(calls, ["GET", "GET"]);
+  down = false;
+  const restored = await get();
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json()).issuer, before.issuer);
+  assert.equal(rows.size, 1);
+});
 const draft = {
   item: "Copper",
   vendor: "0x" + "a".repeat(40),
@@ -227,4 +269,33 @@ test("signed-in workflow issues scoped keys, accepts a real signature chain and 
     200,
   );
   assert.equal((await preview(grant.token, valid)).status, 403);
+});
+
+test("a failed workspace insert is never replayed", async (t) => {
+  const calls = [];
+  const { api, rows } = await routes(t, (method) => {
+    calls.push(method);
+    if (method === "POST") return new Response(null, { status: 503 });
+  });
+  const res = await api.GET(new Request("https://example.org/api/workspace", {
+    headers: { "test-subject": "alpha", "x-plenum-network": "base" },
+  }));
+  assert.equal(res.status, 503);
+  assert.deepEqual(calls, ["GET", "POST"]);
+  assert.equal(rows.size, 0);
+});
+
+test("storage permission failures do not trigger retries or new records", async (t) => {
+  const calls = [];
+  const { api, rows } = await routes(t, (method) => {
+    calls.push(method);
+    return new Response("internal details", { status: 403 });
+  });
+  const res = await api.GET(new Request("https://example.org/api/workspace", {
+    headers: { "test-subject": "alpha", "x-plenum-network": "base" },
+  }));
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).code, "storage_unavailable");
+  assert.deepEqual(calls, ["GET"]);
+  assert.equal(rows.size, 0);
 });
