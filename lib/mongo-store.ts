@@ -4,7 +4,7 @@ import type { Workspace } from "./policy";
 import type { Profile } from "./profile";
 
 type ProfileRow = Omit<Profile, "username"> & { owner: string; username: string | null };
-type Receipt = { tx: string; owner: string; request_id: number };
+type Receipt = { tx: string; owner: string; request_id: number|string; original_request_id?: number };
 type Change = { state: Workspace; revision: number; challenge: null } | { challenge: string };
 const ownerPattern = /^[a-f0-9]{64}$/;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -15,18 +15,19 @@ function duplicate(error: unknown) {
   return !!error && typeof error === "object" && "code" in error && error.code === 11000;
 }
 
-function newReceipts(owner: string, before: Workspace, after: Workspace) {
-  const prior = new Set(before.entries.flatMap(e => e.payment?.hash ? [JSON.stringify([e.id,e.payment.hash])] : []));
-  const claims: Receipt[] = [];
-  for (const entry of after.entries) {
-    const tx = entry.payment?.hash;
-    if (!tx) continue;
-    if (!/^0x[a-f0-9]{64}$/.test(tx) || !Number.isSafeInteger(entry.id) || entry.id < 0)
-      throw Error("Invalid payment receipt");
-    if (!prior.has(JSON.stringify([entry.id,tx])))
-      claims.push({tx, owner, request_id:entry.id});
-  }
-  return claims;
+function newReceipts(owner:string,before: Workspace,after: Workspace) {
+  const claims=(workspace:Workspace)=>workspace.entries.flatMap(e=>{
+    const hashes=new Set(e.payment?.receipts?.filter(r=>r.recipient===e.vendor).map(r=>r.hash));
+    if(e.payment?.hash) hashes.add(e.payment.hash);
+    return [...hashes].map((tx,index):Receipt=>{
+      if(!/^0x[a-f0-9]{64}$/.test(tx)||!Number.isSafeInteger(e.id)||e.id<0) throw Error("Invalid receipt");
+      // Keep the first claim at the legacy unique key. Additional credits
+      // occupy distinct slots without dropping either existing unique index.
+      return index===0?{tx,owner,request_id:e.id}:{tx,owner,request_id:e.id+":"+index,original_request_id:e.id};
+    });
+  });
+  const prior=new Set(claims(before).map(r=>r.request_id+":"+r.tx));
+  return claims(after).filter(r=>!prior.has(r.request_id+":"+r.tx));
 }
 
 // Never import into client components. All application access goes through
