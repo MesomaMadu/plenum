@@ -176,8 +176,7 @@ function Connected({ session }: { session: Session }) {
       accounts.base = {
         sender: smartAddress,
         async send(e, it) {
-          const client = smart.client;
-          if (client) await client.switchChain({ id: baseSepolia.id });
+          const client = await smart.getClientForChain({ id: baseSepolia.id });
           if (
             !client ||
             client.account.address.toLowerCase() !== smartAddress ||

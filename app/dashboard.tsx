@@ -221,22 +221,23 @@ function Passports({
   );
 }
 function Dialog({
+  dialogRef: el,
   title,
   children,
   close,
   busy,
 }: {
+  dialogRef: React.RefObject<HTMLDialogElement | null>;
   title: string;
   children: ReactNode;
   close: () => void;
   busy: boolean;
 }) {
-  const el = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = el.current!;
     d.showModal();
     return () => d.close();
-  }, []);
+  }, [el]);
   return (
     <dialog
       ref={el}
@@ -861,6 +862,7 @@ function Console({
     offlineChain,
     syncError,
   } = useLive(session, n);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [panel, open] = useState(""),
     [tab, go] = useState("Requests"),
     [query, search] = useState(""),
@@ -1104,12 +1106,20 @@ function Console({
     )
       throw Error("Details changed. Recheck activity.");
     let tx: string;
+    // A native modal makes Privy's portal outside the dialog inert.
+    const request = managed ? dialogRef.current : null;
+    if (managed && !request?.open) throw Error("Reopen the request to check payment status.");
+    request?.close();
     try {
       tx = await wallet.send(saved, it);
+      if (managed && !validTx(n, tx)) throw Error("Missing transaction ID");
     } catch {
       throw Error(
-        "Wallet did not return a transaction ID. Check the explorer before you retry.",
+        "Wallet did not return a transaction ID. Check wallet activity before retrying. If pending, wait. Only cancel an unsent request if you confirmed nothing was sent.",
       );
+    } finally {
+      if (request?.isConnected && request === dialogRef.current && !request.open)
+        request.showModal();
     }
     if (n !== "solana") tx = tx.toLowerCase();
     setReceiptFor(mode);
@@ -2007,7 +2017,7 @@ function Console({
       )}
       <footer>Plenum · {chain.label} · Test tokens only</footer>
       {panel && (
-        <Dialog title={panel} close={close} busy={busy}>
+        <Dialog dialogRef={dialogRef} title={panel} close={close} busy={busy}>
           {panel === "My profile" && (
             <ProfileEditor
               profile={profile}

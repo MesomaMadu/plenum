@@ -121,7 +121,7 @@ test("Privy provisions both chains and routes only the linked smart account into
  export const PrivyProvider=({config,children})=>{x.config=config;return children};
  export const SmartWalletsProvider=({children})=>children;
  export const usePrivy=()=>({ready:true,authenticated:true,user:{id:"test",linkedAccounts:[wallet],smartWallet:{address:x.smart}}});
- export const useSmartWallets=()=>({client:{account:{address:x.smart},switchChain:async()=>{},getChainId:async()=>x.chain,sendTransaction:async(a,b)=>{x.sent=[a,b];return "tx"}}});
+ export const useSmartWallets=()=>({client:{account:{address:x.smart}},getClientForChain:async({id})=>{x.requested=id;return {account:{address:x.returned??x.smart},getChainId:async()=>x.chain,sendTransaction:async(a,b)=>{x.sent=[a,b];return "tx"}}}});
  export const useWallets=()=>({wallets:[wallet],ready:true});
  export const useCreateWallet=()=>({}),useSetWalletRecovery=()=>({}),useSignAndSendTransaction=()=>({});
  export const createSolanaRpc=()=>({}),createSolanaRpcSubscriptions=()=>({});
@@ -160,6 +160,12 @@ test("Privy provisions both chains and routes only the linked smart account into
     assert.equal(ctx.sent[0].calls.length, 1);
     assert.equal(ctx.sent[0].calls[0].data.slice(-6), "0f4240");
     assert.ok(ctx.sent[1].uiOptions.showWalletUIs);
+    assert.equal(ctx.requested, 84532);
+    ctx.sent = undefined;
+    ctx.returned = account;
+    await assert.rejects(send());
+    assert.equal(ctx.sent, undefined);
+    ctx.returned = smart;
     ctx.chain = 1;
     await assert.rejects(send());
   } finally {
